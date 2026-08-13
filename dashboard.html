@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gradebook · Pass/Fail Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root{
+    --board:#132D26;
+    --board-dark:#0D211C;
+    --chalk:#F2EFE6;
+    --paper:#FBF8F0;
+    --paper-line:#E4DDC9;
+    --ink:#1E2A28;
+    --ink-soft:#5B675F;
+    --pass:#2F6F4E;
+    --pass-soft:#DCEBE1;
+    --fail:#B23A2E;
+    --fail-soft:#F3DEDB;
+    --gold:#C7A24A;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--board);
+    background-image:
+      radial-gradient(ellipse at 20% -10%, rgba(255,255,255,0.05), transparent 45%),
+      radial-gradient(ellipse at 90% 0%, rgba(255,255,255,0.04), transparent 40%);
+    color:var(--ink);
+    font-family:'Inter', sans-serif;
+    min-height:100vh;
+  }
+  .chalk-texture{
+    position:fixed; inset:0; pointer-events:none; opacity:0.035; mix-blend-mode:overlay; z-index:0;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+  }
+  header{
+    position:relative; z-index:1;
+    padding:38px clamp(20px,4vw,64px) 26px;
+    border-bottom:1px dashed rgba(242,239,230,0.25);
+  }
+  .eyebrow{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11.5px; letter-spacing:0.16em; text-transform:uppercase;
+    color:var(--gold); margin:0 0 10px;
+  }
+  h1{
+    font-family:'Poppins', sans-serif;
+    font-weight:700;
+    color:var(--chalk);
+    font-size:clamp(28px,4vw,42px);
+    margin:0 0 8px;
+    letter-spacing:-0.01em;
+    display:flex;
+    align-items:center;
+    gap:12px;
+  }
+  .h1-icon{flex-shrink:0;}
+  header p.sub{
+    color:rgba(242,239,230,0.65);
+    margin:0;
+    font-size:15px;
+    max-width:560px;
+    line-height:1.55;
+  }
+  .top-row{
+    display:flex; justify-content:space-between; align-items:flex-end; gap:20px; flex-wrap:wrap;
+  }
+  .cohort-pill{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12.5px; color:var(--chalk);
+    border:1px solid rgba(242,239,230,0.35);
+    padding:7px 14px; border-radius:999px;
+    white-space:nowrap;
+  }
+  main{
+    position:relative; z-index:1;
+    padding:32px clamp(20px,4vw,64px) 70px;
+    max-width:1320px; margin:0 auto;
+  }
+
+  /* KPI stubs */
+  .kpi-row{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-bottom:26px;
+  }
+  .kpi{
+    background:var(--paper);
+    border-radius:var(--radius);
+    padding:20px 22px;
+    border:1px solid var(--paper-line);
+    box-shadow:0 10px 26px -18px rgba(0,0,0,0.55);
+    position:relative;
+    overflow:hidden;
+  }
+  .kpi::before{
+    content:"";
+    position:absolute; left:0; top:0; bottom:0; width:5px;
+    background:var(--kpi-accent, var(--gold));
+  }
+  .kpi-icon{
+    position:absolute; top:18px; right:18px; opacity:0.9;
+  }
+  .kpi .label{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px; letter-spacing:0.1em; text-transform:uppercase;
+    color:var(--ink-soft); margin:0 0 10px;
+  }
+  .kpi .value{
+    font-size:32px; font-weight:800; margin:0; line-height:1;
+    font-variant-numeric:tabular-nums;
+  }
+  .kpi .value span.unit{font-size:16px; font-weight:600; color:var(--ink-soft); margin-left:2px;}
+  .kpi .delta{margin:8px 0 0; font-size:12.5px; color:var(--ink-soft);}
+
+  /* Layout: predictor + charts */
+  .grid{
+    display:grid;
+    grid-template-columns:340px 1fr;
+    gap:20px;
+    align-items:start;
+  }
+  @media (max-width:900px){ .grid{grid-template-columns:1fr;} }
+
+  .card{
+    background:var(--paper);
+    border-radius:var(--radius);
+    border:1px solid var(--paper-line);
+    box-shadow:0 10px 26px -18px rgba(0,0,0,0.55);
+    padding:22px;
+  }
+  .card h2{
+    font-family:'Poppins', sans-serif;
+    font-weight:600;
+    font-size:18px;
+    margin:0 0 4px;
+    color:var(--ink);
+  }
+  .card .caption{
+    font-size:12.5px; color:var(--ink-soft); margin:0 0 16px; line-height:1.5;
+  }
+
+  /* Predictor panel */
+  .predictor{position:sticky; top:20px;}
+  .field{margin-bottom:14px;}
+  .field label{
+    display:block; font-size:12px; font-weight:600; color:var(--ink-soft);
+    margin-bottom:6px; letter-spacing:0.02em;
+  }
+  .field input{
+    width:100%; padding:11px 12px; border-radius:9px;
+    border:1.5px solid var(--paper-line); background:#fff;
+    font-family:'Inter',sans-serif; font-size:14.5px; color:var(--ink);
+    transition:border-color .15s;
+  }
+  .field input:focus{outline:none; border-color:var(--gold);}
+  .field input.auto-filled{border-color:var(--pass); background:var(--pass-soft);}
+  .field input[readonly]{background:#F3F1E8; color:var(--ink-soft); cursor:not-allowed;}
+  .field input[readonly].auto-filled{color:var(--ink); font-weight:600;}
+  .fetch-note{
+    margin:6px 0 0; font-size:11.5px; min-height:14px;
+    font-family:'IBM Plex Mono', monospace;
+  }
+  .fetch-note.ok{color:var(--pass);}
+  .fetch-note.miss{color:var(--ink-soft); font-style:italic;}
+  button.predict-btn{
+    width:100%; padding:12px; border:none; border-radius:9px;
+    background:var(--board); color:var(--chalk);
+    font-family:'IBM Plex Mono', monospace; font-size:13px; letter-spacing:0.06em; text-transform:uppercase;
+    cursor:pointer; transition:transform .12s, background .15s;
+  }
+  button.predict-btn:hover{background:var(--board-dark);}
+  button.predict-btn:active{transform:scale(0.98);}
+
+  .stamp-zone{
+    margin-top:20px; min-height:132px;
+    display:flex; align-items:center; justify-content:center;
+    border:1px dashed var(--paper-line); border-radius:10px;
+    padding:14px; background:rgba(0,0,0,0.015);
+  }
+  .stamp-zone .placeholder{font-size:12.5px; color:var(--ink-soft); text-align:center; line-height:1.5;}
+  .stamp{
+    font-family:'Poppins', sans-serif;
+    font-weight:800;
+    font-size:28px;
+    padding:12px 26px;
+    border:4px solid currentColor;
+    border-radius:10px;
+    transform:rotate(-7deg) scale(1);
+    letter-spacing:0.08em;
+    position:relative;
+    animation:stampDown .32s cubic-bezier(.2,1.4,.4,1) both;
+  }
+  .stamp.pass{color:var(--pass);}
+  .stamp.fail{color:var(--fail);}
+  .stamp .sub{
+    display:block; font-family:'IBM Plex Mono', monospace;
+    font-size:11px; letter-spacing:0.08em; text-align:center; margin-top:4px; opacity:0.85;
+  }
+  @keyframes stampDown{
+    0%{transform:rotate(-7deg) scale(2.4); opacity:0;}
+    60%{opacity:1;}
+    100%{transform:rotate(-7deg) scale(1); opacity:1;}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .stamp{animation:none;}
+  }
+
+  .entries{margin-top:18px;}
+  .entries h3{
+    font-size:11px; text-transform:uppercase; letter-spacing:0.1em; color:var(--ink-soft);
+    font-family:'IBM Plex Mono', monospace; margin:0 0 8px;
+  }
+  .entry-row{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:8px 0; border-bottom:1px solid var(--paper-line);
+    font-size:13.5px;
+  }
+  .entry-row:last-child{border-bottom:none;}
+  .entry-tag{
+    font-family:'IBM Plex Mono', monospace; font-size:11px; font-weight:700;
+    padding:2px 8px; border-radius:999px;
+  }
+  .entry-tag.pass{background:var(--pass-soft); color:var(--pass);}
+  .entry-tag.fail{background:var(--fail-soft); color:var(--fail);}
+  .empty-note{font-size:12.5px; color:var(--ink-soft); font-style:italic;}
+
+  /* Import dataset card */
+  .import-card{margin-bottom:20px;}
+  .import-row{
+    display:flex; align-items:flex-start; gap:16px; flex-wrap:wrap;
+  }
+  .import-icon{
+    width:46px; height:46px; border-radius:10px; flex-shrink:0;
+    background:rgba(199,162,74,0.12);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .import-text{flex:1 1 320px; min-width:220px;}
+  .import-text h2{margin:0 0 4px;}
+  .import-text .caption{margin:0;}
+  .import-actions{
+    display:flex; align-items:center; gap:10px; flex-shrink:0; flex-wrap:wrap;
+  }
+  .file-btn{
+    font-family:'IBM Plex Mono', monospace; font-size:12.5px; letter-spacing:0.04em;
+    background:var(--board); color:var(--chalk);
+    padding:11px 16px; border-radius:9px; cursor:pointer;
+    transition:background .15s; white-space:nowrap;
+  }
+  .file-btn:hover{background:var(--board-dark);}
+  .reset-btn{
+    font-family:'IBM Plex Mono', monospace; font-size:12.5px; letter-spacing:0.04em;
+    background:transparent; color:var(--ink-soft);
+    border:1.5px solid var(--paper-line); padding:10px 14px; border-radius:9px;
+    cursor:pointer; transition:border-color .15s, color .15s; white-space:nowrap;
+  }
+  .reset-btn:hover{border-color:var(--gold); color:var(--ink);}
+  .import-status{
+    margin:12px 0 0; font-size:12.5px; min-height:16px;
+  }
+  .import-status.ok{color:var(--pass);}
+  .import-status.err{color:var(--fail);}
+
+  /* Charts */
+  .charts-col{display:flex; flex-direction:column; gap:20px;}
+  .charts-top{display:grid; grid-template-columns:1fr 1fr; gap:20px;}
+  @media (max-width:640px){ .charts-top{grid-template-columns:1fr;} }
+  .chart-wrap{position:relative; height:230px;}
+  .chart-wrap.wide{height:220px;}
+
+  footer{
+    position:relative; z-index:1;
+    text-align:center; padding:26px 20px 40px;
+    font-family:'IBM Plex Mono', monospace; font-size:11.5px;
+    color:rgba(242,239,230,0.4);
+  }
+</style>
+</head>
+<body>
+<div class="chalk-texture"></div>
+
+<header>
+  <div class="top-row">
+    <div>
+      <p class="eyebrow">Term Report · Academic Analytics</p>
+      <h1>
+        <svg class="h1-icon" width="34" height="34" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M24 8L4 17L24 26L44 17L24 8Z" stroke="#C7A24A" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M13 21.5V32C13 32 17 37 24 37C31 37 35 32 35 32V21.5" stroke="#F2EFE6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M40 18V29" stroke="#F2EFE6" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        Pass/Fail Gradebook
+      </h1>
+      <p class="sub">A live read on where the cohort stands — enter any student's marks for an instant call, and scan the exhibits below for the shape of the whole class.</p>
+    </div>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <div class="cohort-pill" id="cohortPill">2,000 students on record</div>
+      <a href="login.html" style="font-family:'IBM Plex Mono', monospace; font-size:12px; color:rgba(242,239,230,0.65); text-decoration:none; border:1px solid rgba(242,239,230,0.35); padding:7px 14px; border-radius:999px; white-space:nowrap;">Log out</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <section class="kpi-row">
+    <div class="kpi" style="--kpi-accent:var(--gold)">
+      <svg class="kpi-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M12 3L2 8L12 13L22 8L12 3Z" stroke="#C7A24A" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M6 10.5V15C6 15 8.5 17.5 12 17.5C15.5 17.5 18 15 18 15V10.5" stroke="#C7A24A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p class="label">Total Students</p>
+      <p class="value" id="kpiTotal">0</p>
+      <p class="delta">Full cohort on file</p>
+    </div>
+    <div class="kpi" style="--kpi-accent:var(--pass)">
+      <svg class="kpi-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" stroke="#2F6F4E" stroke-width="1.8"/>
+        <path d="M8 12.5L10.8 15.3L16 9.5" stroke="#2F6F4E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <p class="label">Pass Rate</p>
+      <p class="value" id="kpiRate">0<span class="unit">%</span></p>
+      <p class="delta" id="kpiRateSub">— of cohort clearing 40 marks</p>
+    </div>
+    <div class="kpi" style="--kpi-accent:var(--fail)">
+      <svg class="kpi-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M4 19L15 4.5C15.6 3.7 16.8 3.7 17.3 4.5L19.6 7.6C20.1 8.4 19.9 9.5 19.1 10L7.5 19H4V15.7L4 19Z" stroke="#B23A2E" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M13 6.5L17.5 9.8" stroke="#B23A2E" stroke-width="1.7" stroke-linecap="round"/>
+      </svg>
+      <p class="label">Average Marks</p>
+      <p class="value" id="kpiAvg">0<span class="unit">/100</span></p>
+      <p class="delta">Across all recorded students</p>
+    </div>
+  </section>
+
+  <div class="card import-card">
+    <div class="import-row">
+      <div class="import-icon">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M12 15V3" stroke="#C7A24A" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M7 8L12 3L17 8" stroke="#C7A24A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M4 15V18C4 19.1 4.9 20 6 20H18C19.1 20 20 19.1 20 18V15" stroke="#C7A24A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="import-text">
+        <h2>Import Your Own Dataset</h2>
+        <p class="caption">Upload a CSV with a <b>Marks</b> column (0–100). A <b>Name</b> column is optional; <b>Result</b> is recomputed automatically at the 40-mark line. Everything above updates instantly.</p>
+      </div>
+      <div class="import-actions">
+        <label class="file-btn">
+          Choose CSV
+          <input type="file" id="csvInput" accept=".csv" hidden>
+        </label>
+        <button class="reset-btn" id="resetBtn">Reset to sample data</button>
+      </div>
+    </div>
+    <p class="import-status" id="importStatus"></p>
+  </div>
+
+  <div class="grid">
+
+    <!-- Predictor -->
+    <div class="card predictor">
+      <h2>Call a Student</h2>
+      <p class="caption">Enter a Student ID from the dataset (e.g. <code>S0001</code>) and their marks are fetched automatically — no need to type marks by hand. Import a CSV below to look up your own students instead. The line is drawn at 40 — same threshold the cohort was scored on.</p>
+
+      <div class="field">
+        <label for="idInput">Student ID</label>
+        <input type="text" id="idInput" placeholder="e.g. S0001" list="studentList" autocomplete="off">
+        <datalist id="studentList"></datalist>
+      </div>
+      <div class="field">
+        <label for="marksInput">Marks (0–100)</label>
+        <input type="number" id="marksInput" min="0" max="100" step="0.1" placeholder="auto-fetched from dataset" readonly>
+        <p class="fetch-note" id="fetchNote"></p>
+      </div>
+      <button class="predict-btn" id="predictBtn">Stamp result</button>
+
+      <div class="stamp-zone" id="stampZone">
+        <p class="placeholder">Enter a Student ID to fetch marks and stamp a result.</p>
+      </div>
+
+      <div class="entries">
+        <h3>Recent entries</h3>
+        <div id="entriesList">
+          <p class="empty-note">Nothing stamped yet this session.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="charts-col">
+      <div class="charts-top">
+        <div class="card">
+          <h2>Pass / Fail Split</h2>
+          <p class="caption">Share of the cohort on each side of the line.</p>
+          <div class="chart-wrap"><canvas id="donutChart"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>Marks Distribution</h2>
+          <p class="caption">Students grouped into grade bands.</p>
+          <div class="chart-wrap"><canvas id="barChart"></canvas></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Pass Rate by Batch</h2>
+        <p class="caption">Cohort split into 20 batches of 100 students each, in record order — a check for consistency rather than a real time trend.</p>
+        <div class="chart-wrap wide"><canvas id="lineChart"></canvas></div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<footer>Gradebook Dashboard · Pass mark = 40 / 100 · Generated from a 2,000-student dataset</footer>
+
+<script>
+const SAMPLE_DATA = {"total": 2000, "passed": 1584, "failed": 416, "avg": 55.8, "bucketLabels": ["0-39 (Fail)", "40-59", "60-74", "75-89", "90-100"], "bucketCounts": [416, 756, 495, 242, 91], "batchLabels": ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14", "B15", "B16", "B17", "B18", "B19", "B20"], "batchRates": [80.0, 72.0, 80.0, 80.0, 71.0, 76.0, 76.0, 77.0, 87.0, 82.0, 88.0, 74.0, 79.0, 78.0, 83.0, 74.0, 84.0, 83.0, 79.0, 81.0]};
+const PASS_MARK = 40;
+const BASE_DATASET = {"S0001":64.9,"S0002":52.2,"S0003":68.0,"S0004":85.5,"S0005":50.3,"S0006":50.3,"S0007":86.6,"S0008":70.3,"S0009":45.6,"S0010":65.9,"S0011":45.7,"S0012":45.7,"S0013":59.8,"S0014":16.7,"S0015":20.5,"S0016":43.8,"S0017":34.7,"S0018":61.3,"S0019":36.8,"S0020":26.8,"S0021":84.3,"S0022":50.5,"S0023":56.4,"S0024":26.5,"S0025":44.1,"S0026":57.2,"S0027":32.0,"S0028":62.5,"S0029":43.0,"S0030":49.2,"S0031":43.0,"S0032":92.0,"S0033":54.7,"S0034":33.8,"S0035":71.5,"S0036":30.6,"S0037":59.2,"S0038":15.8,"S0039":28.4,"S0040":58.9,"S0041":69.8,"S0042":58.4,"S0043":52.7,"S0044":49.0,"S0045":25.4,"S0046":40.6,"S0047":45.8,"S0048":76.1,"S0049":61.9,"S0050":19.7,"S0051":61.5,"S0052":47.3,"S0053":41.5,"S0054":67.2,"S0055":75.6,"S0056":73.6,"S0057":38.2,"S0058":48.8,"S0059":61.6,"S0060":74.5,"S0061":45.4,"S0062":51.3,"S0063":32.9,"S0064":31.1,"S0065":71.3,"S0066":82.1,"S0067":53.6,"S0068":75.1,"S0069":62.2,"S0070":42.1,"S0071":62.2,"S0072":85.8,"S0073":54.3,"S0074":86.3,"S0075":2.6,"S0076":71.4,"S0077":56.7,"S0078":49.0,"S0079":56.8,"S0080":15.2,"S0081":50.6,"S0082":62.1,"S0083":84.6,"S0084":44.6,"S0085":38.8,"S0086":45.0,"S0087":73.3,"S0088":61.6,"S0089":44.4,"S0090":65.3,"S0091":56.9,"S0092":74.4,"S0093":41.0,"S0094":48.4,"S0095":47.2,"S0096":25.7,"S0097":60.9,"S0098":60.2,"S0099":55.1,"S0100":50.3,"S0101":26.7,"S0102":46.6,"S0103":48.1,"S0104":39.0,"S0105":51.8,"S0106":63.1,"S0107":92.7,"S0108":58.5,"S0109":60.2,"S0110":53.5,"S0111":16.6,"S0112":54.5,"S0113":56.2,"S0114":100.0,"S0115":51.2,"S0116":61.0,"S0117":54.3,"S0118":31.6,"S0119":77.9,"S0120":70.0,"S0121":70.8,"S0122":36.8,"S0123":83.1,"S0124":27.0,"S0125":66.7,"S0126":98.8,"S0127":35.2,"S0128":43.7,"S0129":57.0,"S0130":44.9,"S0131":24.0,"S0132":56.4,"S0133":33.8,"S0134":64.5,"S0135":36.6,"S0136":86.0,"S0137":39.3,"S0138":48.6,"S0139":71.3,"S0140":30.4,"S0141":59.5,"S0142":81.1,"S0143":22.9,"S0144":58.7,"S0145":60.2,"S0146":70.6,"S0147":30.3,"S0148":28.6,"S0149":65.4,"S0150":60.9,"S0151":60.0,"S0152":61.9,"S0153":41.4,"S0154":59.6,"S0155":60.9,"S0156":40.7,"S0157":92.3,"S0158":64.5,"S0159":31.2,"S0160":68.1,"S0161":35.5,"S0162":70.7,"S0163":78.2,"S0164":38.6,"S0165":74.3,"S0166":63.3,"S0167":71.4,"S0168":92.9,"S0169":50.1,"S0170":39.9,"S0171":37.2,"S0172":38.7,"S0173":53.5,"S0174":61.8,"S0175":60.5,"S0176":71.5,"S0177":55.3,"S0178":84.1,"S0179":49.7,"S0180":100.0,"S0181":67.5,"S0182":37.9,"S0183":33.6,"S0184":64.6,"S0185":50.5,"S0186":69.3,"S0187":64.5,"S0188":53.5,"S0189":38.1,"S0190":24.7,"S0191":46.1,"S0192":72.1,"S0193":59.3,"S0194":30.1,"S0195":58.5,"S0196":62.7,"S0197":37.3,"S0198":58.1,"S0199":56.2,"S0200":32.1,"S0201":62.2,"S0202":66.2,"S0203":76.7,"S0204":76.1,"S0205":27.4,"S0206":36.2,"S0207":65.3,"S0208":65.3,"S0209":65.3,"S0210":100.0,"S0211":66.4,"S0212":77.7,"S0213":74.1,"S0214":68.0,"S0215":48.7,"S0216":70.2,"S0217":39.5,"S0218":50.3,"S0219":45.3,"S0220":56.6,"S0221":100.0,"S0222":17.7,"S0223":68.7,"S0224":22.7,"S0225":45.6,"S0226":76.8,"S0227":56.3,"S0228":33.4,"S0229":40.7,"S0230":68.6,"S0231":40.4,"S0232":59.3,"S0233":55.9,"S0234":42.0,"S0235":97.9,"S0236":67.7,"S0237":14.5,"S0238":58.7,"S0239":41.8,"S0240":72.0,"S0241":39.1,"S0242":52.7,"S0243":65.1,"S0244":72.3,"S0245":31.0,"S0246":48.3,"S0247":45.5,"S0248":41.9,"S0249":90.3,"S0250":63.1,"S0251":29.8,"S0252":73.4,"S0253":97.4,"S0254":75.6,"S0255":24.6,"S0256":45.3,"S0257":80.3,"S0258":40.8,"S0259":63.9,"S0260":70.5,"S0261":36.5,"S0262":53.8,"S0263":0.0,"S0264":34.5,"S0265":49.9,"S0266":30.0,"S0267":87.6,"S0268":26.4,"S0269":46.2,"S0270":57.6,"S0271":83.8,"S0272":26.3,"S0273":78.3,"S0274":55.2,"S0275":35.4,"S0276":64.2,"S0277":59.0,"S0278":43.0,"S0279":56.4,"S0280":47.3,"S0281":57.3,"S0282":68.2,"S0283":86.7,"S0284":30.2,"S0285":97.7,"S0286":16.0,"S0287":52.0,"S0288":66.8,"S0289":60.6,"S0290":42.5,"S0291":50.8,"S0292":45.1,"S0293":43.2,"S0294":72.0,"S0295":62.1,"S0296":41.1,"S0297":73.0,"S0298":61.1,"S0299":71.3,"S0300":67.6,"S0301":38.4,"S0302":43.8,"S0303":69.9,"S0304":67.2,"S0305":54.6,"S0306":57.3,"S0307":80.6,"S0308":43.2,"S0309":65.9,"S0310":51.0,"S0311":50.6,"S0312":77.0,"S0313":71.5,"S0314":71.3,"S0315":81.1,"S0316":55.4,"S0317":68.6,"S0318":48.8,"S0319":61.5,"S0320":52.4,"S0321":56.9,"S0322":66.9,"S0323":38.6,"S0324":96.8,"S0325":34.9,"S0326":30.7,"S0327":78.2,"S0328":70.8,"S0329":67.5,"S0330":67.6,"S0331":54.8,"S0332":37.1,"S0333":56.5,"S0334":41.5,"S0335":74.5,"S0336":52.1,"S0337":38.5,"S0338":48.6,"S0339":63.3,"S0340":43.7,"S0341":38.6,"S0342":59.9,"S0343":59.9,"S0344":44.9,"S0345":45.6,"S0346":59.6,"S0347":26.0,"S0348":26.9,"S0349":40.6,"S0350":50.7,"S0351":61.2,"S0352":84.5,"S0353":72.2,"S0354":51.8,"S0355":54.6,"S0356":34.9,"S0357":54.6,"S0358":49.2,"S0359":61.5,"S0360":38.5,"S0361":65.4,"S0362":85.7,"S0363":52.8,"S0364":63.0,"S0365":68.8,"S0366":47.0,"S0367":59.5,"S0368":55.3,"S0369":57.0,"S0370":39.5,"S0371":55.5,"S0372":65.0,"S0373":84.0,"S0374":74.2,"S0375":98.1,"S0376":39.7,"S0377":72.4,"S0378":58.7,"S0379":98.8,"S0380":38.8,"S0381":38.2,"S0382":43.0,"S0383":12.5,"S0384":44.5,"S0385":39.8,"S0386":58.0,"S0387":61.8,"S0388":92.5,"S0389":74.0,"S0390":43.5,"S0391":37.0,"S0392":64.8,"S0393":28.6,"S0394":91.6,"S0395":78.6,"S0396":45.6,"S0397":20.7,"S0398":82.1,"S0399":52.7,"S0400":79.8,"S0401":23.1,"S0402":43.0,"S0403":55.1,"S0404":55.9,"S0405":46.0,"S0406":67.5,"S0407":33.6,"S0408":52.2,"S0409":57.4,"S0410":65.3,"S0411":69.2,"S0412":32.5,"S0413":24.3,"S0414":80.6,"S0415":61.6,"S0416":40.0,"S0417":86.0,"S0418":57.3,"S0419":78.6,"S0420":56.4,"S0421":96.2,"S0422":90.1,"S0423":50.0,"S0424":74.4,"S0425":67.9,"S0426":82.4,"S0427":35.7,"S0428":68.7,"S0429":76.2,"S0430":19.8,"S0431":31.3,"S0432":14.2,"S0433":49.6,"S0434":69.4,"S0435":85.0,"S0436":56.5,"S0437":87.6,"S0438":27.4,"S0439":20.9,"S0440":53.9,"S0441":62.7,"S0442":54.3,"S0443":13.7,"S0444":53.2,"S0445":28.9,"S0446":68.4,"S0447":62.3,"S0448":36.2,"S0449":44.7,"S0450":33.8,"S0451":53.7,"S0452":74.1,"S0453":35.3,"S0454":65.1,"S0455":44.4,"S0456":39.1,"S0457":52.9,"S0458":34.3,"S0459":43.9,"S0460":31.0,"S0461":94.3,"S0462":55.7,"S0463":41.0,"S0464":59.3,"S0465":52.8,"S0466":50.6,"S0467":67.3,"S0468":70.2,"S0469":44.4,"S0470":43.5,"S0471":49.5,"S0472":9.0,"S0473":24.7,"S0474":82.3,"S0475":87.9,"S0476":50.0,"S0477":66.5,"S0478":61.2,"S0479":100.0,"S0480":77.4,"S0481":52.4,"S0482":35.9,"S0483":22.9,"S0484":59.1,"S0485":39.9,"S0486":26.6,"S0487":42.1,"S0488":33.4,"S0489":88.7,"S0490":72.6,"S0491":54.8,"S0492":84.6,"S0493":56.5,"S0494":37.8,"S0495":85.5,"S0496":65.8,"S0497":34.3,"S0498":51.2,"S0499":37.5,"S0500":27.3,"S0501":73.5,"S0502":93.2,"S0503":27.0,"S0504":66.3,"S0505":42.0,"S0506":45.3,"S0507":43.2,"S0508":37.7,"S0509":56.0,"S0510":38.4,"S0511":60.4,"S0512":54.0,"S0513":50.2,"S0514":36.8,"S0515":43.5,"S0516":70.1,"S0517":65.0,"S0518":35.4,"S0519":57.0,"S0520":70.0,"S0521":21.6,"S0522":65.9,"S0523":41.7,"S0524":66.4,"S0525":39.7,"S0526":18.9,"S0527":22.4,"S0528":56.0,"S0529":60.2,"S0530":36.9,"S0531":67.8,"S0532":21.8,"S0533":53.7,"S0534":30.8,"S0535":42.0,"S0536":55.9,"S0537":37.8,"S0538":47.3,"S0539":75.1,"S0540":43.5,"S0541":71.7,"S0542":32.4,"S0543":65.6,"S0544":83.8,"S0545":5.6,"S0546":39.1,"S0547":66.5,"S0548":50.9,"S0549":62.4,"S0550":42.9,"S0551":56.7,"S0552":51.9,"S0553":78.4,"S0554":60.1,"S0555":61.8,"S0556":46.8,"S0557":45.2,"S0558":46.3,"S0559":62.9,"S0560":46.6,"S0561":60.8,"S0562":96.5,"S0563":72.4,"S0564":48.5,"S0565":79.0,"S0566":46.8,"S0567":14.2,"S0568":34.8,"S0569":17.6,"S0570":48.0,"S0571":55.4,"S0572":88.5,"S0573":61.5,"S0574":50.6,"S0575":71.6,"S0576":10.8,"S0577":59.7,"S0578":70.4,"S0579":25.4,"S0580":77.9,"S0581":61.8,"S0582":46.7,"S0583":67.7,"S0584":100.0,"S0585":58.6,"S0586":60.0,"S0587":45.8,"S0588":38.0,"S0589":71.6,"S0590":37.9,"S0591":56.4,"S0592":45.4,"S0593":64.6,"S0594":61.7,"S0595":75.8,"S0596":44.8,"S0597":49.6,"S0598":35.4,"S0599":46.1,"S0600":62.5,"S0601":70.1,"S0602":36.6,"S0603":72.4,"S0604":82.1,"S0605":63.3,"S0606":92.5,"S0607":39.5,"S0608":30.1,"S0609":19.4,"S0610":84.9,"S0611":68.1,"S0612":53.9,"S0613":60.6,"S0614":32.5,"S0615":100.0,"S0616":57.6,"S0617":57.2,"S0618":69.5,"S0619":64.6,"S0620":59.5,"S0621":39.2,"S0622":64.4,"S0623":92.6,"S0624":81.9,"S0625":86.9,"S0626":44.8,"S0627":35.2,"S0628":52.5,"S0629":56.1,"S0630":76.9,"S0631":21.2,"S0632":85.6,"S0633":51.8,"S0634":46.5,"S0635":34.8,"S0636":21.9,"S0637":71.5,"S0638":56.5,"S0639":29.2,"S0640":29.1,"S0641":48.3,"S0642":88.4,"S0643":49.8,"S0644":24.9,"S0645":50.1,"S0646":49.5,"S0647":1.1,"S0648":53.9,"S0649":50.4,"S0650":68.9,"S0651":92.0,"S0652":77.5,"S0653":49.6,"S0654":32.9,"S0655":100.0,"S0656":56.2,"S0657":55.3,"S0658":54.5,"S0659":59.0,"S0660":52.1,"S0661":43.5,"S0662":44.1,"S0663":54.3,"S0664":44.1,"S0665":40.7,"S0666":57.1,"S0667":49.9,"S0668":85.1,"S0669":2.0,"S0670":76.8,"S0671":79.9,"S0672":13.5,"S0673":48.1,"S0674":47.6,"S0675":26.8,"S0676":39.4,"S0677":32.8,"S0678":90.0,"S0679":73.7,"S0680":80.4,"S0681":69.4,"S0682":32.4,"S0683":44.5,"S0684":64.8,"S0685":30.6,"S0686":69.3,"S0687":50.2,"S0688":47.5,"S0689":69.2,"S0690":63.9,"S0691":47.8,"S0692":78.2,"S0693":33.4,"S0694":67.3,"S0695":66.9,"S0696":48.8,"S0697":61.5,"S0698":30.0,"S0699":73.5,"S0700":51.3,"S0701":44.5,"S0702":76.0,"S0703":40.9,"S0704":26.8,"S0705":23.9,"S0706":67.1,"S0707":29.4,"S0708":90.1,"S0709":13.4,"S0710":88.9,"S0711":59.2,"S0712":53.1,"S0713":44.1,"S0714":63.0,"S0715":54.2,"S0716":77.1,"S0717":57.3,"S0718":58.0,"S0719":47.7,"S0720":53.9,"S0721":61.2,"S0722":20.8,"S0723":28.0,"S0724":69.9,"S0725":58.4,"S0726":51.3,"S0727":55.4,"S0728":62.0,"S0729":44.2,"S0730":39.4,"S0731":58.9,"S0732":35.4,"S0733":63.2,"S0734":20.9,"S0735":75.6,"S0736":64.5,"S0737":60.1,"S0738":74.7,"S0739":88.3,"S0740":75.3,"S0741":18.2,"S0742":29.4,"S0743":42.5,"S0744":55.5,"S0745":65.4,"S0746":40.5,"S0747":58.7,"S0748":39.9,"S0749":42.8,"S0750":26.9,"S0751":36.5,"S0752":28.0,"S0753":35.5,"S0754":76.1,"S0755":36.0,"S0756":100.0,"S0757":64.9,"S0758":58.7,"S0759":37.8,"S0760":69.0,"S0761":43.5,"S0762":57.4,"S0763":100.0,"S0764":53.1,"S0765":78.0,"S0766":40.9,"S0767":54.3,"S0768":90.4,"S0769":42.5,"S0770":91.2,"S0771":69.2,"S0772":43.8,"S0773":67.6,"S0774":74.5,"S0775":67.4,"S0776":23.6,"S0777":40.5,"S0778":50.0,"S0779":53.5,"S0780":67.4,"S0781":58.6,"S0782":28.3,"S0783":62.6,"S0784":67.2,"S0785":66.2,"S0786":76.6,"S0787":71.7,"S0788":64.2,"S0789":53.6,"S0790":21.8,"S0791":63.6,"S0792":59.2,"S0793":60.4,"S0794":29.5,"S0795":33.4,"S0796":76.1,"S0797":54.2,"S0798":68.6,"S0799":55.6,"S0800":55.6,"S0801":73.8,"S0802":44.7,"S0803":56.9,"S0804":45.8,"S0805":46.3,"S0806":48.8,"S0807":59.4,"S0808":45.4,"S0809":80.1,"S0810":37.1,"S0811":51.3,"S0812":46.2,"S0813":83.9,"S0814":58.9,"S0815":75.6,"S0816":25.3,"S0817":60.3,"S0818":72.8,"S0819":56.6,"S0820":76.3,"S0821":44.7,"S0822":83.2,"S0823":100.0,"S0824":47.7,"S0825":46.1,"S0826":84.1,"S0827":86.6,"S0828":44.5,"S0829":46.6,"S0830":49.4,"S0831":28.1,"S0832":36.6,"S0833":34.9,"S0834":39.6,"S0835":54.3,"S0836":59.7,"S0837":86.0,"S0838":35.0,"S0839":74.7,"S0840":50.7,"S0841":54.0,"S0842":68.5,"S0843":32.5,"S0844":62.6,"S0845":58.3,"S0846":64.8,"S0847":60.8,"S0848":100.0,"S0849":42.2,"S0850":44.4,"S0851":42.5,"S0852":43.9,"S0853":42.3,"S0854":78.8,"S0855":83.4,"S0856":43.6,"S0857":38.4,"S0858":64.4,"S0859":44.0,"S0860":67.7,"S0861":59.1,"S0862":24.7,"S0863":86.0,"S0864":90.9,"S0865":42.7,"S0866":47.2,"S0867":60.7,"S0868":61.7,"S0869":68.2,"S0870":95.2,"S0871":51.5,"S0872":39.0,"S0873":27.4,"S0874":40.4,"S0875":54.3,"S0876":90.9,"S0877":44.6,"S0878":59.5,"S0879":54.7,"S0880":78.8,"S0881":100.0,"S0882":44.4,"S0883":45.2,"S0884":75.9,"S0885":68.6,"S0886":91.9,"S0887":66.7,"S0888":47.8,"S0889":66.8,"S0890":77.2,"S0891":71.4,"S0892":65.1,"S0893":76.3,"S0894":78.4,"S0895":82.6,"S0896":68.0,"S0897":51.7,"S0898":57.9,"S0899":79.1,"S0900":38.7,"S0901":62.4,"S0902":47.1,"S0903":55.6,"S0904":80.6,"S0905":58.8,"S0906":55.9,"S0907":27.8,"S0908":69.9,"S0909":67.9,"S0910":98.3,"S0911":48.8,"S0912":59.4,"S0913":60.0,"S0914":86.5,"S0915":53.1,"S0916":60.6,"S0917":67.2,"S0918":58.7,"S0919":46.1,"S0920":58.9,"S0921":76.5,"S0922":34.5,"S0923":57.7,"S0924":41.0,"S0925":78.9,"S0926":24.5,"S0927":43.8,"S0928":62.5,"S0929":86.3,"S0930":53.7,"S0931":43.9,"S0932":92.6,"S0933":26.0,"S0934":11.0,"S0935":63.8,"S0936":45.0,"S0937":34.6,"S0938":69.2,"S0939":59.9,"S0940":43.7,"S0941":29.4,"S0942":72.4,"S0943":68.0,"S0944":53.0,"S0945":91.9,"S0946":33.6,"S0947":24.5,"S0948":41.2,"S0949":54.1,"S0950":59.9,"S0951":50.2,"S0952":62.0,"S0953":30.0,"S0954":83.9,"S0955":53.4,"S0956":77.3,"S0957":61.9,"S0958":64.1,"S0959":66.4,"S0960":64.0,"S0961":67.9,"S0962":81.6,"S0963":58.9,"S0964":69.2,"S0965":53.2,"S0966":83.8,"S0967":41.5,"S0968":91.0,"S0969":54.2,"S0970":26.4,"S0971":57.6,"S0972":41.4,"S0973":71.8,"S0974":41.9,"S0975":46.1,"S0976":17.2,"S0977":46.0,"S0978":6.5,"S0979":23.3,"S0980":70.2,"S0981":70.7,"S0982":63.5,"S0983":35.7,"S0984":54.0,"S0985":54.9,"S0986":31.8,"S0987":85.1,"S0988":72.5,"S0989":50.6,"S0990":55.5,"S0991":59.2,"S0992":14.2,"S0993":50.1,"S0994":41.4,"S0995":35.0,"S0996":49.4,"S0997":91.0,"S0998":67.8,"S0999":43.6,"S1000":66.5,"S1001":83.0,"S1002":73.5,"S1003":56.2,"S1004":42.1,"S1005":69.0,"S1006":62.9,"S1007":72.9,"S1008":67.7,"S1009":76.0,"S1010":44.3,"S1011":81.3,"S1012":59.0,"S1013":96.5,"S1014":41.2,"S1015":89.7,"S1016":59.0,"S1017":42.0,"S1018":45.3,"S1019":48.6,"S1020":63.5,"S1021":65.5,"S1022":43.5,"S1023":54.5,"S1024":97.8,"S1025":89.6,"S1026":63.7,"S1027":55.8,"S1028":57.4,"S1029":67.3,"S1030":34.5,"S1031":49.9,"S1032":21.6,"S1033":63.0,"S1034":67.9,"S1035":45.3,"S1036":86.5,"S1037":30.5,"S1038":25.7,"S1039":59.5,"S1040":75.9,"S1041":88.7,"S1042":45.8,"S1043":76.6,"S1044":54.2,"S1045":51.5,"S1046":72.7,"S1047":68.0,"S1048":23.5,"S1049":84.5,"S1050":82.6,"S1051":42.5,"S1052":62.9,"S1053":64.9,"S1054":60.2,"S1055":44.0,"S1056":41.6,"S1057":54.5,"S1058":78.5,"S1059":65.9,"S1060":47.6,"S1061":70.4,"S1062":0.0,"S1063":78.0,"S1064":20.2,"S1065":47.8,"S1066":32.6,"S1067":29.1,"S1068":78.2,"S1069":45.6,"S1070":61.9,"S1071":54.1,"S1072":64.5,"S1073":56.5,"S1074":29.3,"S1075":74.9,"S1076":45.1,"S1077":23.9,"S1078":46.4,"S1079":85.0,"S1080":72.0,"S1081":48.0,"S1082":48.0,"S1083":48.6,"S1084":96.5,"S1085":62.6,"S1086":63.6,"S1087":75.6,"S1088":59.8,"S1089":49.8,"S1090":51.1,"S1091":53.6,"S1092":54.3,"S1093":69.6,"S1094":56.0,"S1095":69.7,"S1096":53.4,"S1097":56.6,"S1098":15.0,"S1099":73.3,"S1100":61.9,"S1101":75.0,"S1102":0.0,"S1103":96.8,"S1104":52.2,"S1105":77.2,"S1106":34.2,"S1107":67.3,"S1108":33.9,"S1109":42.5,"S1110":93.3,"S1111":51.2,"S1112":59.3,"S1113":72.4,"S1114":64.9,"S1115":58.0,"S1116":62.3,"S1117":100.0,"S1118":53.8,"S1119":59.0,"S1120":76.0,"S1121":77.1,"S1122":78.7,"S1123":67.8,"S1124":32.1,"S1125":87.7,"S1126":32.1,"S1127":61.1,"S1128":39.9,"S1129":53.7,"S1130":61.6,"S1131":61.4,"S1132":63.4,"S1133":87.3,"S1134":64.1,"S1135":50.1,"S1136":74.3,"S1137":78.8,"S1138":30.4,"S1139":66.9,"S1140":69.0,"S1141":49.0,"S1142":82.5,"S1143":52.0,"S1144":57.5,"S1145":51.5,"S1146":55.3,"S1147":33.1,"S1148":26.2,"S1149":86.9,"S1150":38.1,"S1151":35.2,"S1152":11.9,"S1153":42.2,"S1154":28.5,"S1155":87.8,"S1156":75.2,"S1157":41.2,"S1158":100.0,"S1159":74.6,"S1160":48.5,"S1161":5.0,"S1162":100.0,"S1163":27.2,"S1164":22.1,"S1165":75.5,"S1166":100.0,"S1167":82.7,"S1168":66.3,"S1169":66.9,"S1170":72.1,"S1171":70.2,"S1172":60.6,"S1173":57.1,"S1174":53.7,"S1175":39.9,"S1176":49.4,"S1177":21.1,"S1178":53.0,"S1179":35.2,"S1180":32.9,"S1181":58.6,"S1182":82.8,"S1183":73.4,"S1184":23.6,"S1185":35.2,"S1186":73.8,"S1187":35.4,"S1188":50.5,"S1189":66.0,"S1190":35.6,"S1191":57.1,"S1192":28.3,"S1193":43.0,"S1194":61.4,"S1195":23.1,"S1196":63.8,"S1197":54.6,"S1198":66.0,"S1199":59.5,"S1200":82.3,"S1201":57.5,"S1202":46.4,"S1203":57.4,"S1204":65.9,"S1205":56.0,"S1206":55.8,"S1207":41.0,"S1208":41.7,"S1209":26.9,"S1210":90.0,"S1211":30.1,"S1212":41.1,"S1213":40.6,"S1214":72.9,"S1215":49.1,"S1216":80.0,"S1217":41.5,"S1218":60.6,"S1219":38.3,"S1220":97.9,"S1221":31.2,"S1222":61.2,"S1223":67.7,"S1224":63.3,"S1225":51.3,"S1226":52.4,"S1227":55.9,"S1228":52.1,"S1229":74.3,"S1230":99.2,"S1231":43.9,"S1232":27.6,"S1233":53.2,"S1234":100.0,"S1235":38.9,"S1236":87.8,"S1237":88.6,"S1238":43.9,"S1239":66.4,"S1240":87.6,"S1241":47.4,"S1242":50.9,"S1243":43.4,"S1244":34.7,"S1245":42.0,"S1246":30.5,"S1247":55.7,"S1248":39.6,"S1249":59.7,"S1250":23.9,"S1251":61.6,"S1252":71.7,"S1253":15.1,"S1254":62.5,"S1255":79.6,"S1256":30.8,"S1257":88.5,"S1258":63.4,"S1259":40.9,"S1260":53.9,"S1261":66.2,"S1262":56.5,"S1263":65.8,"S1264":36.6,"S1265":58.4,"S1266":26.7,"S1267":52.8,"S1268":36.9,"S1269":40.3,"S1270":79.7,"S1271":76.8,"S1272":67.2,"S1273":33.2,"S1274":48.7,"S1275":79.3,"S1276":57.8,"S1277":100.0,"S1278":62.9,"S1279":58.8,"S1280":48.8,"S1281":57.7,"S1282":52.0,"S1283":69.2,"S1284":74.1,"S1285":39.3,"S1286":28.4,"S1287":18.3,"S1288":65.2,"S1289":32.9,"S1290":11.9,"S1291":62.8,"S1292":100.0,"S1293":54.9,"S1294":71.8,"S1295":56.6,"S1296":53.0,"S1297":73.4,"S1298":49.2,"S1299":60.3,"S1300":61.4,"S1301":41.6,"S1302":74.8,"S1303":51.5,"S1304":39.9,"S1305":65.7,"S1306":37.0,"S1307":55.6,"S1308":54.8,"S1309":76.7,"S1310":64.5,"S1311":54.5,"S1312":71.4,"S1313":82.8,"S1314":66.2,"S1315":55.2,"S1316":28.8,"S1317":33.7,"S1318":48.9,"S1319":42.8,"S1320":51.3,"S1321":56.1,"S1322":65.6,"S1323":53.6,"S1324":64.7,"S1325":56.3,"S1326":15.5,"S1327":36.2,"S1328":52.1,"S1329":30.8,"S1330":67.0,"S1331":85.6,"S1332":79.4,"S1333":50.7,"S1334":84.8,"S1335":58.0,"S1336":48.3,"S1337":42.7,"S1338":49.0,"S1339":47.2,"S1340":58.4,"S1341":58.2,"S1342":55.1,"S1343":63.7,"S1344":78.8,"S1345":74.0,"S1346":25.3,"S1347":3.9,"S1348":73.7,"S1349":27.7,"S1350":50.5,"S1351":31.6,"S1352":19.0,"S1353":65.8,"S1354":70.2,"S1355":43.5,"S1356":3.2,"S1357":44.1,"S1358":62.8,"S1359":25.4,"S1360":58.7,"S1361":54.7,"S1362":66.6,"S1363":57.4,"S1364":35.5,"S1365":78.9,"S1366":51.8,"S1367":54.5,"S1368":36.3,"S1369":46.1,"S1370":37.3,"S1371":51.5,"S1372":89.2,"S1373":27.6,"S1374":22.7,"S1375":84.4,"S1376":50.8,"S1377":41.6,"S1378":75.8,"S1379":42.9,"S1380":91.5,"S1381":68.6,"S1382":45.2,"S1383":98.1,"S1384":42.9,"S1385":69.8,"S1386":61.0,"S1387":81.0,"S1388":86.2,"S1389":55.6,"S1390":39.9,"S1391":64.2,"S1392":41.4,"S1393":95.3,"S1394":57.7,"S1395":47.7,"S1396":58.7,"S1397":28.1,"S1398":35.6,"S1399":79.0,"S1400":41.9,"S1401":34.1,"S1402":65.7,"S1403":78.7,"S1404":69.4,"S1405":74.9,"S1406":39.9,"S1407":26.6,"S1408":85.0,"S1409":48.5,"S1410":50.0,"S1411":81.6,"S1412":66.1,"S1413":64.1,"S1414":98.3,"S1415":42.1,"S1416":73.6,"S1417":56.1,"S1418":60.4,"S1419":85.6,"S1420":65.2,"S1421":65.8,"S1422":76.5,"S1423":47.7,"S1424":38.2,"S1425":34.1,"S1426":15.7,"S1427":96.1,"S1428":32.9,"S1429":50.6,"S1430":49.5,"S1431":61.1,"S1432":71.3,"S1433":72.2,"S1434":43.3,"S1435":51.7,"S1436":60.7,"S1437":50.0,"S1438":87.1,"S1439":64.8,"S1440":69.7,"S1441":68.3,"S1442":78.5,"S1443":58.6,"S1444":29.1,"S1445":63.0,"S1446":42.0,"S1447":44.4,"S1448":66.7,"S1449":79.8,"S1450":55.4,"S1451":61.2,"S1452":89.0,"S1453":59.8,"S1454":100.0,"S1455":66.3,"S1456":19.8,"S1457":70.1,"S1458":62.6,"S1459":80.8,"S1460":68.5,"S1461":52.2,"S1462":30.5,"S1463":50.8,"S1464":38.0,"S1465":43.4,"S1466":66.8,"S1467":88.4,"S1468":62.9,"S1469":31.1,"S1470":63.9,"S1471":78.9,"S1472":42.8,"S1473":52.3,"S1474":55.3,"S1475":39.3,"S1476":68.0,"S1477":52.6,"S1478":63.4,"S1479":37.3,"S1480":46.3,"S1481":69.4,"S1482":47.5,"S1483":89.5,"S1484":47.0,"S1485":59.5,"S1486":73.7,"S1487":26.6,"S1488":19.8,"S1489":24.5,"S1490":80.3,"S1491":44.0,"S1492":100.0,"S1493":43.7,"S1494":58.7,"S1495":85.8,"S1496":95.1,"S1497":96.2,"S1498":79.2,"S1499":75.5,"S1500":66.9,"S1501":70.6,"S1502":44.0,"S1503":38.6,"S1504":54.9,"S1505":51.6,"S1506":45.9,"S1507":68.9,"S1508":74.1,"S1509":56.8,"S1510":84.6,"S1511":32.2,"S1512":51.1,"S1513":40.7,"S1514":17.7,"S1515":53.3,"S1516":52.6,"S1517":85.3,"S1518":67.6,"S1519":34.5,"S1520":92.1,"S1521":79.4,"S1522":66.6,"S1523":50.5,"S1524":35.8,"S1525":47.6,"S1526":76.8,"S1527":92.7,"S1528":85.9,"S1529":45.2,"S1530":32.6,"S1531":57.8,"S1532":19.6,"S1533":61.5,"S1534":52.0,"S1535":45.7,"S1536":23.1,"S1537":65.3,"S1538":44.3,"S1539":31.6,"S1540":0.0,"S1541":54.4,"S1542":90.4,"S1543":88.2,"S1544":45.9,"S1545":43.0,"S1546":64.4,"S1547":35.0,"S1548":61.0,"S1549":70.3,"S1550":79.5,"S1551":53.0,"S1552":50.9,"S1553":37.4,"S1554":38.5,"S1555":50.5,"S1556":62.3,"S1557":73.3,"S1558":38.9,"S1559":84.9,"S1560":49.6,"S1561":54.6,"S1562":40.1,"S1563":6.5,"S1564":72.7,"S1565":69.7,"S1566":49.4,"S1567":56.3,"S1568":65.3,"S1569":23.7,"S1570":44.4,"S1571":70.9,"S1572":29.9,"S1573":60.9,"S1574":27.9,"S1575":64.3,"S1576":54.3,"S1577":22.7,"S1578":78.3,"S1579":40.3,"S1580":38.8,"S1581":59.0,"S1582":78.0,"S1583":34.7,"S1584":56.2,"S1585":63.6,"S1586":68.9,"S1587":58.5,"S1588":47.7,"S1589":38.4,"S1590":56.7,"S1591":33.6,"S1592":0.0,"S1593":63.7,"S1594":73.1,"S1595":7.7,"S1596":34.8,"S1597":67.4,"S1598":96.1,"S1599":55.4,"S1600":40.4,"S1601":51.3,"S1602":82.5,"S1603":42.1,"S1604":39.0,"S1605":45.3,"S1606":35.9,"S1607":57.5,"S1608":87.5,"S1609":61.5,"S1610":50.0,"S1611":49.2,"S1612":23.7,"S1613":72.7,"S1614":53.4,"S1615":51.4,"S1616":100.0,"S1617":61.0,"S1618":40.0,"S1619":46.5,"S1620":78.0,"S1621":57.3,"S1622":26.2,"S1623":73.4,"S1624":41.6,"S1625":92.5,"S1626":76.6,"S1627":46.1,"S1628":80.6,"S1629":56.4,"S1630":72.1,"S1631":64.7,"S1632":38.1,"S1633":42.1,"S1634":75.6,"S1635":48.3,"S1636":46.9,"S1637":35.9,"S1638":63.5,"S1639":96.3,"S1640":33.6,"S1641":55.5,"S1642":83.2,"S1643":53.4,"S1644":64.0,"S1645":33.8,"S1646":63.6,"S1647":51.3,"S1648":74.7,"S1649":78.7,"S1650":100.0,"S1651":66.6,"S1652":61.5,"S1653":58.9,"S1654":47.9,"S1655":61.8,"S1656":49.1,"S1657":58.4,"S1658":81.4,"S1659":34.9,"S1660":77.8,"S1661":81.3,"S1662":52.6,"S1663":12.6,"S1664":42.8,"S1665":80.9,"S1666":54.5,"S1667":35.0,"S1668":44.9,"S1669":71.8,"S1670":65.9,"S1671":50.2,"S1672":47.7,"S1673":47.2,"S1674":36.6,"S1675":87.3,"S1676":48.6,"S1677":79.3,"S1678":85.4,"S1679":75.0,"S1680":46.4,"S1681":63.1,"S1682":54.5,"S1683":36.9,"S1684":61.5,"S1685":31.4,"S1686":78.8,"S1687":45.7,"S1688":59.0,"S1689":60.7,"S1690":49.8,"S1691":66.7,"S1692":45.5,"S1693":72.4,"S1694":28.1,"S1695":57.5,"S1696":93.8,"S1697":35.0,"S1698":41.4,"S1699":65.3,"S1700":58.6,"S1701":62.0,"S1702":64.8,"S1703":67.7,"S1704":77.2,"S1705":63.2,"S1706":50.2,"S1707":68.5,"S1708":93.0,"S1709":52.3,"S1710":35.5,"S1711":77.1,"S1712":52.6,"S1713":11.5,"S1714":71.9,"S1715":44.3,"S1716":53.2,"S1717":61.6,"S1718":58.8,"S1719":69.2,"S1720":46.3,"S1721":65.3,"S1722":49.8,"S1723":69.8,"S1724":67.3,"S1725":36.3,"S1726":76.7,"S1727":44.3,"S1728":71.2,"S1729":62.3,"S1730":91.8,"S1731":50.5,"S1732":48.0,"S1733":54.6,"S1734":48.9,"S1735":71.0,"S1736":22.7,"S1737":33.9,"S1738":33.6,"S1739":74.0,"S1740":89.2,"S1741":52.9,"S1742":51.6,"S1743":56.4,"S1744":78.2,"S1745":36.5,"S1746":59.8,"S1747":74.5,"S1748":65.0,"S1749":58.8,"S1750":75.0,"S1751":0.9,"S1752":68.6,"S1753":41.9,"S1754":18.4,"S1755":65.2,"S1756":82.5,"S1757":52.3,"S1758":74.1,"S1759":87.2,"S1760":81.3,"S1761":87.8,"S1762":69.8,"S1763":56.5,"S1764":23.0,"S1765":50.1,"S1766":38.1,"S1767":98.4,"S1768":51.5,"S1769":57.5,"S1770":66.0,"S1771":55.9,"S1772":88.9,"S1773":42.5,"S1774":58.9,"S1775":40.2,"S1776":28.6,"S1777":42.8,"S1778":54.3,"S1779":46.4,"S1780":41.2,"S1781":26.9,"S1782":53.3,"S1783":24.9,"S1784":70.2,"S1785":56.6,"S1786":25.8,"S1787":48.8,"S1788":40.0,"S1789":61.4,"S1790":81.8,"S1791":17.5,"S1792":57.3,"S1793":51.8,"S1794":68.4,"S1795":59.3,"S1796":40.0,"S1797":48.6,"S1798":39.1,"S1799":76.5,"S1800":55.4,"S1801":93.0,"S1802":53.8,"S1803":40.8,"S1804":24.7,"S1805":18.9,"S1806":23.3,"S1807":60.3,"S1808":65.2,"S1809":23.4,"S1810":72.9,"S1811":45.3,"S1812":57.9,"S1813":87.2,"S1814":72.9,"S1815":49.6,"S1816":37.2,"S1817":12.0,"S1818":40.6,"S1819":50.8,"S1820":35.3,"S1821":52.4,"S1822":56.5,"S1823":50.5,"S1824":42.0,"S1825":58.4,"S1826":63.8,"S1827":33.2,"S1828":83.2,"S1829":53.0,"S1830":55.4,"S1831":69.2,"S1832":59.7,"S1833":74.1,"S1834":60.7,"S1835":42.8,"S1836":62.2,"S1837":32.1,"S1838":57.2,"S1839":54.3,"S1840":50.8,"S1841":52.4,"S1842":17.4,"S1843":44.0,"S1844":56.9,"S1845":58.2,"S1846":34.4,"S1847":80.3,"S1848":37.7,"S1849":74.4,"S1850":63.5,"S1851":42.1,"S1852":90.5,"S1853":31.1,"S1854":73.4,"S1855":75.0,"S1856":41.6,"S1857":82.8,"S1858":50.0,"S1859":60.8,"S1860":60.2,"S1861":52.3,"S1862":71.2,"S1863":70.9,"S1864":20.0,"S1865":81.1,"S1866":21.8,"S1867":75.7,"S1868":77.5,"S1869":33.2,"S1870":46.8,"S1871":32.9,"S1872":50.7,"S1873":48.8,"S1874":70.6,"S1875":81.2,"S1876":82.9,"S1877":43.8,"S1878":50.8,"S1879":21.3,"S1880":38.9,"S1881":74.3,"S1882":87.3,"S1883":30.3,"S1884":43.2,"S1885":54.5,"S1886":60.6,"S1887":38.8,"S1888":63.5,"S1889":45.5,"S1890":54.7,"S1891":65.9,"S1892":55.1,"S1893":46.3,"S1894":52.8,"S1895":53.2,"S1896":47.6,"S1897":49.8,"S1898":87.0,"S1899":66.2,"S1900":49.1,"S1901":68.9,"S1902":48.3,"S1903":78.5,"S1904":62.4,"S1905":52.9,"S1906":64.0,"S1907":23.6,"S1908":32.5,"S1909":31.1,"S1910":57.9,"S1911":89.7,"S1912":99.6,"S1913":67.8,"S1914":65.0,"S1915":19.0,"S1916":44.1,"S1917":39.2,"S1918":42.6,"S1919":51.6,"S1920":45.6,"S1921":15.4,"S1922":70.0,"S1923":33.5,"S1924":59.8,"S1925":96.5,"S1926":36.6,"S1927":4.4,"S1928":49.3,"S1929":77.0,"S1930":94.2,"S1931":30.4,"S1932":64.9,"S1933":45.7,"S1934":52.9,"S1935":100.0,"S1936":24.9,"S1937":60.1,"S1938":64.4,"S1939":76.7,"S1940":57.0,"S1941":61.2,"S1942":47.2,"S1943":60.4,"S1944":48.1,"S1945":67.4,"S1946":47.6,"S1947":62.5,"S1948":54.4,"S1949":77.5,"S1950":54.0,"S1951":19.5,"S1952":80.2,"S1953":36.9,"S1954":41.9,"S1955":43.1,"S1956":82.5,"S1957":12.3,"S1958":100.0,"S1959":76.1,"S1960":59.5,"S1961":53.9,"S1962":60.7,"S1963":65.4,"S1964":67.9,"S1965":66.1,"S1966":56.8,"S1967":51.1,"S1968":52.0,"S1969":51.1,"S1970":77.7,"S1971":66.9,"S1972":0.0,"S1973":68.1,"S1974":58.9,"S1975":54.6,"S1976":47.2,"S1977":77.5,"S1978":74.0,"S1979":39.5,"S1980":63.1,"S1981":35.6,"S1982":27.4,"S1983":42.5,"S1984":72.2,"S1985":74.1,"S1986":65.3,"S1987":69.5,"S1988":65.3,"S1989":42.2,"S1990":63.6,"S1991":71.0,"S1992":70.1,"S1993":78.8,"S1994":69.2,"S1995":62.0,"S1996":76.4,"S1997":54.5,"S1998":37.4,"S1999":51.7,"S2000":40.1};
+
+// ---- KPI counters (animated count-up) ----
+function animateValue(el, end, decimals){
+  const duration = 700;
+  const start = performance.now();
+  function tick(now){
+    const p = Math.min(1, (now-start)/duration);
+    const eased = 1 - Math.pow(1-p, 3);
+    const val = end*eased;
+    el.textContent = decimals ? val.toFixed(decimals) : Math.round(val).toLocaleString();
+    if(p<1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function renderKpis(data){
+  const passRate = data.total ? (data.passed/data.total*100) : 0;
+  animateValue(document.getElementById('kpiTotal'), data.total, 0);
+  document.getElementById('kpiAvg').innerHTML = data.avg.toFixed(1) + '<span class="unit">/100</span>';
+  document.getElementById('kpiRate').innerHTML = passRate.toFixed(1) + '<span class="unit">%</span>';
+  document.getElementById('kpiRateSub').textContent = `${data.passed.toLocaleString()} passed · ${data.failed.toLocaleString()} failed`;
+  document.getElementById('cohortPill').textContent = `${data.total.toLocaleString()} students on record`;
+}
+
+// ---- Chart.js setup ----
+Chart.defaults.font.family = "'Inter', sans-serif";
+Chart.defaults.color = '#5B675F';
+
+const passColor = '#2F6F4E';
+const failColor = '#B23A2E';
+const gold = '#C7A24A';
+
+let donutChart, barChart, lineChart;
+
+function renderCharts(data){
+  // 1. Donut
+  if(donutChart){
+    donutChart.data.datasets[0].data = [data.passed, data.failed];
+    donutChart.update();
+  } else {
+    donutChart = new Chart(document.getElementById('donutChart'), {
+      type: 'doughnut',
+      data: {
+        labels: ['Pass', 'Fail'],
+        datasets: [{
+          data: [data.passed, data.failed],
+          backgroundColor: [passColor, failColor],
+          borderColor: '#FBF8F0',
+          borderWidth: 3,
+          hoverOffset: 6
+        }]
+      },
+      options: {
+        maintainAspectRatio:false,
+        cutout: '68%',
+        plugins:{
+          legend:{position:'bottom', labels:{boxWidth:10, boxHeight:10, padding:14, font:{size:12}}},
+          tooltip:{callbacks:{label: c => ` ${c.label}: ${c.raw.toLocaleString()} students`}}
+        }
+      }
+    });
+  }
+
+  // 2. Bar
+  if(barChart){
+    barChart.data.labels = data.bucketLabels;
+    barChart.data.datasets[0].data = data.bucketCounts;
+    barChart.data.datasets[0].backgroundColor = data.bucketLabels.map(l => l.includes('Fail') ? failColor : gold);
+    barChart.update();
+  } else {
+    barChart = new Chart(document.getElementById('barChart'), {
+      type: 'bar',
+      data: {
+        labels: data.bucketLabels,
+        datasets: [{
+          data: data.bucketCounts,
+          backgroundColor: data.bucketLabels.map(l => l.includes('Fail') ? failColor : gold),
+          borderRadius: 6,
+          maxBarThickness: 34
+        }]
+      },
+      options: {
+        maintainAspectRatio:false,
+        plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>` ${c.raw.toLocaleString()} students`}} },
+        scales:{
+          x:{grid:{display:false}, ticks:{font:{size:10.5}}},
+          y:{grid:{color:'#EFEAD8'}, ticks:{precision:0}}
+        }
+      }
+    });
+  }
+
+  // 3. Line
+  if(lineChart){
+    lineChart.data.labels = data.batchLabels;
+    lineChart.data.datasets[0].data = data.batchRates;
+    lineChart.update();
+  } else {
+    lineChart = new Chart(document.getElementById('lineChart'), {
+      type: 'line',
+      data: {
+        labels: data.batchLabels,
+        datasets: [{
+          label:'Pass rate %',
+          data: data.batchRates,
+          borderColor: passColor,
+          backgroundColor: 'rgba(47,111,78,0.12)',
+          pointBackgroundColor: passColor,
+          pointRadius: data.batchRates.length > 40 ? 0 : 3,
+          tension: 0.35,
+          fill: true
+        }]
+      },
+      options: {
+        maintainAspectRatio:false,
+        plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>` ${c.raw}% passed`}} },
+        scales:{
+          x:{grid:{display:false}, ticks:{font:{size:10}, maxTicksLimit:12}},
+          y:{grid:{color:'#EFEAD8'}, min:0, max:100, ticks:{callback:v=>v+'%'}}
+        }
+      }
+    });
+  }
+}
+
+function renderAll(data){
+  renderKpis(data);
+  renderCharts(data);
+}
+
+renderAll(SAMPLE_DATA);
+
+// ---- CSV import ----
+function computeAggregates(rows){
+  // rows: [{name, marks}]
+  const total = rows.length;
+  const passed = rows.filter(r => r.marks >= PASS_MARK).length;
+  const failed = total - passed;
+  const avg = total ? rows.reduce((s,r)=>s+r.marks,0)/total : 0;
+
+  const bucketLabels = ['0-39 (Fail)','40-59','60-74','75-89','90-100'];
+  const edges = [0,40,60,75,90,100.0001];
+  const bucketCounts = new Array(5).fill(0);
+  rows.forEach(r => {
+    for(let i=0;i<5;i++){
+      if(r.marks >= edges[i] && r.marks < edges[i+1]){ bucketCounts[i]++; break; }
+    }
+  });
+
+  const batchSize = Math.max(1, Math.ceil(total/20));
+  const batchLabels = [];
+  const batchRates = [];
+  for(let i=0; i<total; i+=batchSize){
+    const chunk = rows.slice(i, i+batchSize);
+    const p = chunk.filter(r=>r.marks>=PASS_MARK).length / chunk.length * 100;
+    batchLabels.push('B'+(batchLabels.length+1));
+    batchRates.push(Math.round(p*10)/10);
+  }
+
+  return {total, passed, failed, avg, bucketLabels, bucketCounts, batchLabels, batchRates};
+}
+
+function parseCsv(text){
+  const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if(lines.length < 2) throw new Error('File needs a header row plus at least one student.');
+
+  const header = lines[0].split(',').map(h => h.trim().toLowerCase());
+  const marksIdx = header.findIndex(h => h.includes('mark') || h.includes('score'));
+  const nameIdx = header.findIndex(h => h.includes('name') || h.includes('id'));
+
+  if(marksIdx === -1) throw new Error('No "Marks" (or "Score") column found in the header row.');
+
+  const rows = [];
+  for(let i=1; i<lines.length; i++){
+    const cols = lines[i].split(',');
+    const marks = parseFloat(cols[marksIdx]);
+    if(isNaN(marks)) continue;
+    rows.push({
+      name: nameIdx !== -1 ? (cols[nameIdx] || '').trim() : `Student ${rows.length+1}`,
+      marks: Math.max(0, Math.min(100, marks))
+    });
+  }
+  if(rows.length === 0) throw new Error('No valid numeric marks found in that file.');
+  return rows;
+}
+
+const csvInput = document.getElementById('csvInput');
+const importStatus = document.getElementById('importStatus');
+const studentList = document.getElementById('studentList');
+
+// Holds the currently-active dataset (imported CSV, or null = built-in
+// 2,000-student dataset) so the predictor can auto-fetch marks by Student ID.
+let importedRows = null;
+let importedLookup = new Map(); // lowercased ID -> marks (last one wins on duplicates)
+
+function populateDatalist(idToMarks){
+  studentList.innerHTML = '';
+  Object.keys(idToMarks).forEach(id => {
+    const opt = document.createElement('option');
+    opt.value = id;
+    studentList.appendChild(opt);
+  });
+}
+
+function buildLookup(rows){
+  importedLookup = new Map();
+  const idToMarks = {};
+  rows.forEach(r => {
+    if(r.name){
+      importedLookup.set(r.name.toLowerCase(), r.marks);
+      idToMarks[r.name] = r.marks;
+    }
+  });
+  populateDatalist(idToMarks);
+}
+
+// Start out pointing at the built-in 2,000-student dataset.
+populateDatalist(BASE_DATASET);
+
+csvInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try{
+      const rows = parseCsv(ev.target.result);
+      const agg = computeAggregates(rows);
+      renderAll(agg);
+      importedRows = rows;
+      buildLookup(rows);
+      const withIds = rows.filter(r => r.name).length;
+      importStatus.textContent = withIds > 0
+        ? `Loaded ${rows.length.toLocaleString()} students from "${file.name}". Type a Student ID in "Call a Student" to auto-fetch their marks.`
+        : `Loaded ${rows.length.toLocaleString()} students from "${file.name}" (no ID/Name column found, so auto-fetch by ID isn't available for this file).`;
+      importStatus.className = 'import-status ok';
+    }catch(err){
+      importStatus.textContent = `Could not read that file: ${err.message}`;
+      importStatus.className = 'import-status err';
+    }
+  };
+  reader.onerror = () => {
+    importStatus.textContent = 'Could not read that file. Please try again.';
+    importStatus.className = 'import-status err';
+  };
+  reader.readAsText(file);
+  csvInput.value = '';
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  renderAll(SAMPLE_DATA);
+  importedRows = null;
+  importedLookup = new Map();
+  populateDatalist(BASE_DATASET);
+  importStatus.textContent = 'Reset to the sample 2,000-student dataset.';
+  importStatus.className = 'import-status ok';
+});
+
+// ---- Predictor logic ----
+let history = [];
+const stampZone = document.getElementById('stampZone');
+const entriesList = document.getElementById('entriesList');
+
+function renderEntries(){
+  if(history.length === 0){
+    entriesList.innerHTML = '<p class="empty-note">Nothing stamped yet this session.</p>';
+    return;
+  }
+  entriesList.innerHTML = history.slice(0,6).map(e => `
+    <div class="entry-row">
+      <span>${e.name} — ${e.marks}</span>
+      <span class="entry-tag ${e.result.toLowerCase()}">${e.result}</span>
+    </div>
+  `).join('');
+}
+
+const idInput = document.getElementById('idInput');
+const marksInput = document.getElementById('marksInput');
+const fetchNote = document.getElementById('fetchNote');
+
+function stampResult(id, marks, source){
+  const result = marks >= PASS_MARK ? 'Pass' : 'Fail';
+  stampZone.innerHTML = `
+    <div class="stamp ${result.toLowerCase()}">
+      ${result === 'Pass' ? 'PASS' : 'FAIL'}
+      <span class="sub">${marks} / 100${source ? ' · ' + source : ''}</span>
+    </div>`;
+  history.unshift({name: id, marks, result});
+  renderEntries();
+}
+
+// Looks up a Student ID in the currently-imported CSV first (if one was
+// loaded), then falls back to the built-in 2,000-student dataset.
+function lookupMarks(id){
+  if(importedLookup.has(id.toLowerCase())){
+    return {marks: importedLookup.get(id.toLowerCase()), source: 'from your imported CSV'};
+  }
+  if(Object.prototype.hasOwnProperty.call(BASE_DATASET, id)){
+    return {marks: BASE_DATASET[id], source: 'from the 2,000-student dataset'};
+  }
+  // Case-insensitive fallback against the built-in dataset's IDs.
+  const upper = id.toUpperCase();
+  if(Object.prototype.hasOwnProperty.call(BASE_DATASET, upper)){
+    return {marks: BASE_DATASET[upper], source: 'from the 2,000-student dataset'};
+  }
+  return null;
+}
+
+// Auto-fetch: as soon as the typed Student ID matches a record, pull their
+// marks automatically and stamp the result — marks are never typed by hand.
+idInput.addEventListener('input', () => {
+  const typed = idInput.value.trim();
+  if(!typed){
+    marksInput.value = '';
+    marksInput.classList.remove('auto-filled');
+    fetchNote.textContent = '';
+    fetchNote.className = 'fetch-note';
+    return;
+  }
+
+  const found = lookupMarks(typed);
+  if(found){
+    marksInput.value = found.marks;
+    marksInput.classList.add('auto-filled');
+    fetchNote.textContent = `Fetched ${found.marks} marks for "${typed}" ${found.source}.`;
+    fetchNote.className = 'fetch-note ok';
+    stampResult(typed, found.marks, found.source);
+  } else {
+    marksInput.value = '';
+    marksInput.classList.remove('auto-filled');
+    fetchNote.textContent = `No student with ID "${typed}" found in the current dataset.`;
+    fetchNote.className = 'fetch-note miss';
+  }
+});
+
+document.getElementById('predictBtn').addEventListener('click', () => {
+  const typed = idInput.value.trim();
+  if(!typed){
+    stampZone.innerHTML = '<p class="placeholder" style="color:#B23A2E;">Enter a Student ID first.</p>';
+    return;
+  }
+  const found = lookupMarks(typed);
+  if(!found){
+    stampZone.innerHTML = `<p class="placeholder" style="color:#B23A2E;">No student with ID "${typed}" found.</p>`;
+    return;
+  }
+  stampResult(typed, found.marks, found.source);
+  idInput.value = '';
+  marksInput.value = '';
+  marksInput.classList.remove('auto-filled');
+  fetchNote.textContent = '';
+  fetchNote.className = 'fetch-note';
+});
+
+idInput.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter') document.getElementById('predictBtn').click();
+});
+</script>
+</body>
+</html>
